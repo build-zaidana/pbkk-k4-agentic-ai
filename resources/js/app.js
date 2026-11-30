@@ -60,6 +60,88 @@ document.addEventListener('alpine:init', () => {
             this.reduced.removeEventListener('change', this.onMotion);
         },
     }));
+
+    Alpine.data('typingReveal', ({ active = false, messageId = null } = {}) => ({
+        typing: false,
+        rafId: null,
+        snapshots: [],
+        reduced: window.matchMedia('(prefers-reduced-motion: reduce)'),
+        init() {
+            window.__jejaksaTypedMessages ??= new Set();
+            if (active && !this.reduced.matches && (messageId === null || !window.__jejaksaTypedMessages.has(messageId))) {
+                if (messageId !== null) window.__jejaksaTypedMessages.add(messageId);
+                this.$nextTick(() => this.startTyping());
+            }
+        },
+        captureNodes() {
+            const root = this.$refs.content;
+            if (!root) return [];
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const items = [];
+            let node = walker.nextNode();
+            while (node) {
+                if (node.nodeValue && node.nodeValue.length > 0) {
+                    items.push({ node, text: node.nodeValue });
+                }
+                node = walker.nextNode();
+            }
+            return items;
+        },
+        startTyping() {
+            this.finish();
+            if (this.reduced.matches) return;
+            this.snapshots = this.captureNodes();
+            const totalChars = this.snapshots.reduce((sum, item) => sum + item.text.length, 0);
+            if (totalChars === 0) return;
+
+            for (const item of this.snapshots) item.node.nodeValue = '';
+            this.typing = true;
+
+            const charsPerFrame = Math.max(2, Math.min(18, Math.ceil(totalChars / 140)));
+            let shown = 0;
+
+            const step = () => {
+                shown = Math.min(totalChars, shown + charsPerFrame);
+                let budget = shown;
+                for (const item of this.snapshots) {
+                    if (budget <= 0) {
+                        item.node.nodeValue = '';
+                    } else if (budget >= item.text.length) {
+                        item.node.nodeValue = item.text;
+                        budget -= item.text.length;
+                    } else {
+                        item.node.nodeValue = item.text.slice(0, budget);
+                        budget = 0;
+                    }
+                }
+                if (shown < totalChars) {
+                    this.rafId = requestAnimationFrame(step);
+                } else {
+                    this.rafId = null;
+                    this.typing = false;
+                }
+            };
+
+            this.rafId = requestAnimationFrame(step);
+        },
+        replay() {
+            this.startTyping();
+        },
+        finish() {
+            if (this.rafId !== null) {
+                cancelAnimationFrame(this.rafId);
+                this.rafId = null;
+            }
+            for (const item of this.snapshots) {
+                item.node.nodeValue = item.text;
+            }
+            this.snapshots = [];
+            this.typing = false;
+        },
+        destroy() {
+            this.finish();
+        },
+    }));
 });
 
 let disposePageMotion = () => {};

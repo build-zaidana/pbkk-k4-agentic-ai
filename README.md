@@ -402,6 +402,38 @@ Backend juga menyediakan agent loop pada `app/Services/Agent/AgentLoop.php` sert
 
 Bersama: pengujian end-to-end aplikasi & pembaruan dokumentasi pada `README.md`.
 
+## Tugas Week 12 — Secure & Reactive AI Chat Hub (Livewire)
+
+Halaman `/agent` ditingkatkan menjadi **Workspace Agentic AI split-panel reaktif** menggunakan tiga komponen Livewire 3 (Volt class API) yang berkomunikasi lewat event (`$this->dispatch()` dan listener `#[On]`):
+
+```mermaid
+flowchart LR
+    Sidebar["agent.session-sidebar<br/>Daftar sesi + cari live"] -->|"agent-session-selected<br/>agent-session-created"| Chat["agent.chat<br/>Panel obrolan + Code Visualizer"]
+    Chat -->|"agent-turn-started<br/>agent-session-updated"| Sidebar
+    Chat -->|"agent-turn-started<br/>agent-session-updated"| Monitor["agent.scan-monitor<br/>wire:poll.2s + progress bar"]
+    Chat -->|"StartAgentTurn + Queue"| Agent["AgentLoop & LlmClient<br/>(Ollama → Senopati)"]
+    Agent -->|"Simpan fisik"| DB[("SQLite:<br/>chat_sessions, chat_messages,<br/>tool_calls, scans")]
+    Monitor -->|"Polling 2 dtk"| DB
+    Chat -->|"CodeBlockExtractor +<br/>SyntaxHighlighter"| Visualizer["Split-Panel Code Visualizer<br/>(HTML/PHP/HTTP/JSON/SQL)"]
+```
+
+**Titik implementasi:**
+- `resources/views/livewire/agent/session-sidebar.blade.php` — sidebar daftar riwayat sesi milik `auth()->user()`, pencarian real-time (`wire:model.live.debounce.200ms`), penghitung pesan bebas N+1 (`withCount('chatMessages')`), tombol buat sesi baru terproteksi `wire:loading.attr="disabled"`.
+- `resources/views/livewire/agent/chat.blade.php` — panel obrolan utama + split-panel kanan (**Code Visualizer** & **Polling Logs**), validasi prompt real-time lewat lifecycle hook `updatedPrompt()`, proteksi double-submit `wire:loading`, penyimpanan fisik berurutan di tabel `chat_messages`, dan animasi ketikan bertahap pada balasan AI terbaru (`typingReveal` di `resources/js/app.js`).
+- `resources/views/livewire/agent/scan-monitor.blade.php` — monitor eksekusi server secara berkala lewat `wire:poll.2s="refreshStatus"` dengan progress bar dinamis pemindaian DAST dan feed log `tool_calls` sesi aktif.
+- `app/Services/Agent/CodeBlockExtractor.php` & `app/Services/Agent/SyntaxHighlighter.php` — ekstraktor blok kode Markdown (`` ```html ``, `` ```php ``, `` ```http ``, `` ```json ``, dll.) dengan pewarnaan sintaks tanpa dependency eksternal dan tahan XSS.
+- Pengujian: `tests/Feature/Agent/ReactiveChatHubTest.php` dan `tests/Feature/Agent/LiveAgentChatTest.php`.
+
+**Checklist spesifikasi wajib & tantangan A+ (Pertemuan 12)**
+- [x] Komponen kembar Livewire saling berinteraksi lewat Events (`$this->dispatch` & `#[On]`)
+- [x] Autentikasi sesi Breeze (`auth`, `verified`) & isolasi `user_id` via `ChatSessionPolicy` (anti-IDOR)
+- [x] Proteksi UX loading (`wire:loading.attr="disabled"`, spinner, dan validasi real-time `updatedPrompt()`)
+- [x] Penyimpanan fisik berurutan ke database relasional (`ChatSession` → `ChatMessage` → `ToolCall`)
+- [x] **Challenge 1 (A+):** Animasi pengetikan bertahap pada respon AI terbaru (`typingReveal`, menghormati `prefers-reduced-motion`, dengan tombol *Tampilkan penuh* & *Putar ketikan*)
+- [x] **Challenge 2 (A+):** Split-panel Code Visualizer & Syntax Highlighter otomatis untuk blok kode dari AI + tombol salin & nomor baris
+- [x] **Challenge 3 (A+):** Real-time server polling logs (`wire:poll.2s`) dengan progress bar dinamis pemindaian DAST & log `tool_calls`
+- [x] Standar kode PSR-12 (`vendor/bin/pint`) dan `.gitignore` aman (`.env` dan `vendor/` tidak masuk git)
+
 ## Riwayat perubahan terbaru
 
 | PR | Tanggal | Perubahan |
